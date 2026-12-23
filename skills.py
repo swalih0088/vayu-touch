@@ -14,12 +14,21 @@ buttons, Paint drawings, etc.).
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import logging
 import re
+import shutil
+import subprocess
+import sys
 import time
 
 import pyautogui
+
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+MOD_KEY = "command" if IS_MAC else "ctrl"
+
+if IS_WIN:
+    from ctypes import wintypes
 
 from artist import plan_drawing, render_in_paint, render_on_overlay
 from overlay import OverlayHUD
@@ -29,6 +38,15 @@ log = logging.getLogger("VayuTouch.skills")
 
 
 def set_clipboard_text(text: str) -> None:
+    if not IS_WIN:
+        if IS_MAC:
+            subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=False)
+            return
+        for cmd in (["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"], ["wl-copy"]):
+            if shutil.which(cmd[0]):
+                subprocess.run(cmd, input=text.encode("utf-8"), check=False)
+                return
+        return
     CF_UNICODETEXT = 13
     GMEM_MOVEABLE = 0x0002
     user32 = ctypes.windll.user32
@@ -64,25 +82,36 @@ def type_unicode(text: str, press_enter: bool = False) -> None:
         pyautogui.write(text, interval=0.008)
     else:
         set_clipboard_text(text)
-        pyautogui.hotkey("ctrl", "v")
+        pyautogui.hotkey(MOD_KEY, "v")
     if press_enter:
         time.sleep(0.05)
         pyautogui.press("enter")
 
 
 def open_app_via_start_menu(app_name: str) -> None:
-    """Opens an app strictly via Windows Start Menu GUI (no shell commands!)."""
-    pyautogui.press("win")
-    time.sleep(0.45)
-    type_unicode(app_name, press_enter=True)
-    time.sleep(1.1)
+    """Opens an app via OS native launcher GUI (Start Menu on Win, Spotlight on macOS, Super/Launcher on Ubuntu)."""
+    if IS_WIN:
+        pyautogui.press("win")
+        time.sleep(0.45)
+        type_unicode(app_name, press_enter=True)
+        time.sleep(1.1)
+    elif IS_MAC:
+        pyautogui.hotkey("command", "space")
+        time.sleep(0.35)
+        type_unicode(app_name, press_enter=True)
+        time.sleep(1.0)
+    else:
+        pyautogui.press("win")
+        time.sleep(0.45)
+        type_unicode(app_name, press_enter=True)
+        time.sleep(1.0)
 
 
 def ensure_chrome_focused(vision: Vision) -> bool:
-    for kw in ("google chrome", "chrome", "microsoft edge", "brave"):
+    for kw in ("google chrome", "chrome", "microsoft edge", "brave", "firefox", "safari"):
         if vision.focus_window_matching(kw):
             return True
-    open_app_via_start_menu("Chrome")
+    open_app_via_start_menu("Google Chrome" if IS_MAC else "Chrome")
     time.sleep(0.4)
     return bool(vision.focus_window_matching("chrome"))
 

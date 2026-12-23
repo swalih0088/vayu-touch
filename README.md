@@ -1,98 +1,112 @@
 # VayuTouch 🌬️⚡
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
-[![Windows 11](https://img.shields.io/badge/Platform-Windows%2011-0078D6?logo=windows11&logoColor=white)](#step-by-step-setup-guide-windows-cmd)
+[![Windows 11](https://img.shields.io/badge/Windows%2011-Supported-0078D6?logo=windows11&logoColor=white)](#windows-11-cmd-setup)
+[![macOS](https://img.shields.io/badge/macOS-Supported-000000?logo=apple&logoColor=white)](#macos-terminal-setup)
+[![Ubuntu Linux](https://img.shields.io/badge/Ubuntu%20%2F%20Linux-Supported-E95420?logo=ubuntu&logoColor=white)](#ubuntu--linux-terminal-setup)
 [![Gemini Live](https://img.shields.io/badge/AI-Google%20Gemini%20Live-4285F4?logo=google&logoColor=white)](https://aistudio.google.com/apikey)
 [![Agent Skills](https://img.shields.io/badge/Plugins-SKILL.md%20Standard-22C55E)](#adding-custom-click-skills-plugins)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B.svg)](LICENSE)
 
-**VayuTouch** is a free, open-source, ultra-fast **live voice & precision fast-touch desktop AI assistant for Windows 11**.  
-Talk naturally in **English or Malayalam (മലയാളം)** and watch VayuTouch see your screen, move your mouse smoothly, click exact buttons & website links, draw in MS Paint or on-screen, and rough-cut videos in CapCut / DaVinci Resolve — powered by your **free Google Gemini API key**.
+**VayuTouch** is a free, open-source, ultra-fast **live voice & 5-Tier Fast-Touch desktop AI agent** for **Windows 11, macOS, and Ubuntu/Linux** featuring an Apple-inspired **Liquid Glass floating HUD**.
 
-> **100% Privacy & Security First:** Zero API keys exist in this repository. On first launch, VayuTouch prompts you once in CMD and encrypts your key locally using **Windows DPAPI** (`%APPDATA%\VayuTouch\gemini.dpapi`). You never have to enter it again.
+Talk naturally in **English or Malayalam (മലയാളം)** and watch VayuTouch see your screen, move your mouse smoothly, click exact buttons & organic #1 website links, draw in MS Paint or on-screen, and rough-cut videos in CapCut / DaVinci Resolve — **all powered by ONE free Google Gemini API key!**
 
----
-
-## Step-by-Step Setup Guide (Windows CMD)
-
-Anyone can get VayuTouch running in **under 2 minutes** using only **Command Prompt (CMD)**:
-
-### Prerequisites
-- **Windows 11** (uses native Windows 11 Hardware OCR + UI Automation)
-- **Python 3.11+** — [Download Python](https://www.python.org/downloads/) *(check **"Add python.exe to PATH"** during install)*
-- **Git** — [Download Git](https://git-scm.com/download/win)
-- **A FREE Google Gemini API Key** — get one in 10 seconds at [Google AI Studio](https://aistudio.google.com/apikey)
+> **100% Privacy & Zero-Leak Security:** Zero API keys exist in this repository. On your very first run in CMD/Terminal, VayuTouch prompts you **once** for your free Google Gemini API key, verifies it live, and saves it securely on your device (**Windows DPAPI**, **macOS Keychain**, or **Linux `0600` keyfile**). You never have to enter it again!
 
 ---
 
-### Step 1 — Open Command Prompt (`CMD`)
-Press `Win + R`, type `cmd`, and press **Enter**.
+## Quick Start — Works on Windows, macOS & Ubuntu!
 
-### Step 2 — Clone the Repository
+### First: Get Your FREE Google Gemini API Key (10 seconds)
+1. Open **[Google AI Studio](https://aistudio.google.com/apikey)** in your browser
+2. Click **"Create API key"** and copy it
+3. That **single free API key** powers **everything** in VayuTouch (Live Voice + Vision + Smart Clicking + Drawing + Video Editing)!
+
+---
+
+### Windows 11 (CMD) Setup
+
+1. Install **Python 3.11+** ([python.org](https://www.python.org/downloads/) — check **"Add python.exe to PATH"**) and **Git** ([git-scm.com](https://git-scm.com/download/win)).
+2. Press `Win + R`, type `cmd`, press **Enter**, and run:
+
 ```bat
 git clone https://github.com/swalih0088/vayu-touch.git
 cd vayu-touch
-```
-
-### Step 3 — Install Dependencies
-```bat
-pip install -r requirements.txt
-```
-
-### Step 4 — Start VayuTouch & Enter Your API Key (One-Time Only!)
-```bat
-python main.py
-```
-*(Or simply run `start.cmd` — it even checks and installs missing packages automatically!)*
-
-On your **very first run**, CMD will display a friendly setup prompt:
-```text
-========================================================================
-  VayuTouch — One-Time Gemini API Key Setup
-========================================================================
-  1. Get a FREE Google Gemini API key here:
-     https://aistudio.google.com/apikey
-  2. Paste your API key below and press Enter.
-  3. It will be encrypted locally using Windows DPAPI.
-     You will NEVER need to enter it again!
-========================================================================
-
-  Paste your GEMINI_API_KEY:
-```
-
-Paste your Gemini API key and press **Enter** — VayuTouch encrypts it permanently for your Windows user account and launches **Live Voice Mode** immediately!
-
-### Step 5 — Next Time You Want to Run VayuTouch
-Just open CMD inside `vayu-touch` and run:
-```bat
 start.cmd
 ```
-*(No API key prompt ever again! To change your API key later, run `python main.py --reset-key`.)*
+*(Or manually: `pip install -r requirements.txt` followed by `python main.py`.)*
+
+3. **First Run Only:** Paste your free Google Gemini API key right in CMD when prompted and press **Enter**. VayuTouch verifies it, encrypts it permanently with **Windows DPAPI**, and launches the **Liquid Glass HUD** in live voice mode!
+4. **Every Next Time:** Just run `start.cmd` (or `python main.py`) — **no API key prompt ever again!**
 
 ---
 
-## How VayuTouch Achieves Sub-Second Precision (5-Tier Fast-Touch)
+### macOS (Terminal) Setup
 
-Instead of blindly guessing coordinates from slow cloud screenshots, VayuTouch fuses **5 local-first grounding tiers**:
+1. Install system tools (one time):
+```bash
+brew install python git portaudio tesseract
+```
+2. Clone and launch in Terminal:
+```bash
+git clone https://github.com/swalih0088/vayu-touch.git
+cd vayu-touch
+chmod +x start.sh stop.sh
+./start.sh
+```
+3. **macOS Permissions (one time):** In **System Settings → Privacy & Security**, grant your Terminal access to **Accessibility**, **Screen Recording**, and **Microphone** so VayuTouch can see your screen, move the mouse, and hear your voice.
+4. Paste your free Google Gemini API key **once** in Terminal → saved permanently in **macOS Keychain**!
+
+---
+
+### Ubuntu / Linux (Terminal) Setup
+
+1. Install system dependencies (one time):
+```bash
+sudo apt update && sudo apt install -y python3 python3-venv python3-tk git libportaudio2 tesseract-ocr xdotool wmctrl xclip
+```
+2. Clone and launch in Terminal:
+```bash
+git clone https://github.com/swalih0088/vayu-touch.git
+cd vayu-touch
+chmod +x start.sh stop.sh
+./start.sh
+```
+3. Paste your free Google Gemini API key **once** in Terminal → saved permanently with owner-only `0600` permissions in `~/.config/VayuTouch/gemini.key`!
+
+*(Tip: On Ubuntu, X11 session gives the smoothest global mouse & window control. To update your Gemini API key anytime on any OS, run `python main.py --reset-key`.)*
+
+---
+
+## Liquid Glass Floating HUD & Highlights
+
+- **Liquid Glass Capsule Bar (`overlay.py`):** 2× supersampled anti-aliased frosted glass pill at the top-center of your screen with curved top-edge specular sheen, translucent frosted depth, pulsing live energy orb, embedded command input box, hover-glow rounded glass pills (`● Mic / ■ Stop`, `Clear`, `✕`), and smooth drag-anywhere support.
+- **One Single Gemini API Key for Everything:** Live bidirectional audio, real-time screen awareness, 2-stage 2.5× zoom fallback, and AI vector drawing all share your single free Gemini key.
+- **Persistent Screen Drawings:** Transparent click-through overlay pen drawings (Windows) & crisp MS Paint Brush strokes with 67 built-in vector glyphs.
+
+---
+
+## 5-Tier Zero-Miss Fast-Touch Architecture
 
 ```mermaid
 flowchart LR
     U[Live Voice / Typed Command] --> GL[Gemini Live WebSocket]
     SK[skills/*/SKILL.md Plugins] --> GL
     GL --> T0[Tier 0: MOUSE_TRACKING.md<br/>< 2 ms Learned Cache]
-    T0 -->|Miss| T1[Tier 1: Pre-Indexed 1080p WinRT OCR<br/>~0 ms Warm / ~300 ms Fresh, ±1 px]
-    T1 -->|Icon-Only| T2[Tier 2: Windows UIA Tree<br/>±0 px Native Controls]
+    T0 -->|Miss| T1[Tier 1: Pre-Indexed Local OCR<br/>WinRT 1080p / Tesseract, ±1 px]
+    T1 -->|Icon-Only| T2[Tier 2: Native OS Accessibility<br/>Windows UIA ±0 px]
     T2 -->|Unlabeled Graphic| T3[Tier 3: 2-Stage 2.5x Zoom<br/>Visual Grounder]
-    T0 & T1 & T2 & T3 --> T4[Tier 4: Fitts's-Law SendInput Click<br/>+ ControlFromPoint Verify + Auto-Log to MOUSE_TRACKING.md]
+    T0 & T1 & T2 & T3 --> T4[Tier 4: Fitts's-Law Ballistic Click<br/>+ Verify + Auto-Log to MOUSE_TRACKING.md]
 ```
 
 | Tier | Engine | Local Latency | Internet | Accuracy | Best For |
 | :---: | --- | ---: | ---: | :---: | --- |
 | **0** | **Automatic Mouse Tracker** (`MOUSE_TRACKING.md`) | **< 2 ms** | 0 KB | Window-relative verified | Repeat app buttons (`New Tab`, `Split`, toolbars) |
-| **1** | **Pre-Indexed 1080p WinRT OCR** (`ocr_engine.py`) | **~0 ms** (warm) | 0 KB | **±1 px** word box | Any text button (`Save and Quit`), organic #1 Website URLs |
+| **1** | **Pre-Indexed Local OCR** (`ocr_engine.py`) | **~0 ms** (warm) | 0 KB | **±1 px** word box | Text buttons (`Save and Quit`), organic #1 Website URLs |
 | **2** | **Windows UI Automation** (`vision.py`) | ~40 ms | 0 KB | **±0 px** | Icon-only buttons (`+`, Back, Close `X`, Paint Brush) |
 | **3** | **2-Stage 2.5× Zoom Grounder** (`vision.py`) | ~1.2 s | ~30 KB | High | Unlabeled canvas graphics / custom UI |
-| **4** | **Fitts's-Law Ballistic Mouse** (`mouse.py`) | **~80 ms** | 0 KB | DPI-V2 physical px | Smooth visible glide with zero DPI drift at 125–150% |
+| **4** | **Fitts's-Law Ballistic Mouse** (`mouse.py`) | **~80 ms** | 0 KB | Physical px | Smooth visible glide (zero DPI drift on Windows) |
 
 ---
 
@@ -111,37 +125,11 @@ Speak naturally in **English** or **Malayalam (മലയാളം)**:
 
 ---
 
-## Automatic Mouse Tracking (`MOUSE_TRACKING.md`)
+## Automatic Mouse Tracking (`MOUSE_TRACKING.md`) & Pluggable `SKILL.md`
 
-As you and VayuTouch use Windows apps, [`mouse_tracker.py`](mouse_tracker.py) automatically logs verified click targets using **window-relative coordinates** (`rel_x`, `rel_y`) inside [`MOUSE_TRACKING.md`](MOUSE_TRACKING.md).  
-Even if you move or resize a window, Tier-0 Fast-Touch resolves known buttons in **< 2 ms** and verifies the live control under the cursor before clicking!
-
----
-
-## Adding Custom Click Skills (Plugins)
-
-VayuTouch supports the open **`SKILL.md` Agent Skills** format. Five built-in skills ship out of the box in [`skills/`](skills/):
-
-- [`skills/fast-touch-click/SKILL.md`](skills/fast-touch-click/SKILL.md) — Core 5-tier grounding & precision click rules
-- [`skills/browser-touch/SKILL.md`](skills/browser-touch/SKILL.md) — Chrome / Edge / Brave URL, search result & GitHub navigation
-- [`skills/video-editor-touch/SKILL.md`](skills/video-editor-touch/SKILL.md) — CapCut, DaVinci Resolve & Premiere rough-cut shortcuts
-- [`skills/paint-drawing-touch/SKILL.md`](skills/paint-drawing-touch/SKILL.md) — MS Paint Brush & persistent transparent overlay drawing
-- [`skills/windows-desktop-touch/SKILL.md`](skills/windows-desktop-touch/SKILL.md) — Windows 11 Start Menu, File Explorer, dialogs & safety gate
-
-To add touch knowledge for **any app**, just create `skills/my-app/SKILL.md`:
-```markdown
----
-name: my-app-touch
-description: Fast-touch rules for MyApp.
-apps: [myapp.exe]
-priority: 80
----
-
-# MyApp Touch Rules
-- Use `click_text("Render")` to start rendering.
-- Always confirm verbally before overwriting files.
-```
-Restart VayuTouch and your plugin loads automatically!
+- **[`MOUSE_TRACKING.md`](MOUSE_TRACKING.md):** Automatically logs verified click targets per app with window-relative coordinates so repeat clicks hit in `< 2 ms` even after moving or resizing windows.
+- **Pluggable [`skills/`](skills/) (`SKILL.md` Standard):** Drop a new `skills/<my-app>/SKILL.md` file with YAML frontmatter to teach VayuTouch touch knowledge for any app! Ships with 5 built-in skills:
+  - [`fast-touch-click`](skills/fast-touch-click/SKILL.md) • [`browser-touch`](skills/browser-touch/SKILL.md) • [`video-editor-touch`](skills/video-editor-touch/SKILL.md) • [`paint-drawing-touch`](skills/paint-drawing-touch/SKILL.md) • [`windows-desktop-touch`](skills/windows-desktop-touch/SKILL.md)
 
 ---
 
@@ -149,47 +137,18 @@ Restart VayuTouch and your plugin loads automatically!
 
 | Action | Shortcut / Command |
 | --- | --- |
-| Live Mic ON / OFF | `Ctrl + Space` or click HUD **Mic / Stop** |
-| Type a Command Instead of Speaking | Type in the top HUD box + `Enter` |
+| Live Mic ON / OFF | `Ctrl + Space` (`Cmd + Shift + Space` on macOS) or click HUD **● Mic / ■ Stop** |
+| Type a Command | Click the frosted input pill in the Liquid Glass HUD + `Enter` |
 | Clear On-Screen Drawings | Say *"Clear drawings"* / *"മായ്ക്കൂ"* or click **Clear** |
-| Stop Current Action | Say *"Stop"* / *"നിർത്തൂ"* or press `Ctrl + Space` |
 | Change Saved Gemini API Key | `python main.py --reset-key` |
 | Start with Mic Paused | `python main.py --manual` |
-| Quit Cleanly | `Ctrl + Shift + Q`, HUD **✕**, close CMD **`X`**, `Ctrl + C`, or run `stop.cmd` |
+| Stop Immediately | `Ctrl + Shift + Q`, HUD **✕**, close CMD/Terminal **`X`**, `Ctrl + C`, `stop.cmd`, or `./stop.sh` |
 
-**Built-in Safety Gate:** VayuTouch verbally asks your confirmation before downloading/installing software, clicking checkout/booking confirmation, confirming Windows UAC prompts, or deleting files — and blocks accidental `Alt+F4` / stray `Delete` presses.
+**Built-in Safety Gate:** Verbally confirms before downloads/installs, bookings/payments, UAC/system security prompts, or file deletions.
 
 ---
 
-## Project Structure
-```text
-vayu-touch/
-├── main.py                      # Entrypoint, CLI flags, DPI-V2 init, global hotkeys
-├── config.py                    # Gemini Live settings & Windows DPAPI key wizard
-├── live_engine.py               # Gemini Live WebSocket engine (22 tools, 5-Tier Fast-Touch)
-├── mouse_tracker.py             # Automatic passive + AI mouse tracker & Tier-0 (<2 ms) cache
-├── MOUSE_TRACKING.md            # Auto-updated Markdown click coordinate map
-├── skill_loader.py              # Dynamic skills/*/SKILL.md plugin loader
-├── skills/                      # Pluggable Markdown touch-knowledge skills
-│   ├── fast-touch-click/SKILL.md
-│   ├── browser-touch/SKILL.md
-│   ├── video-editor-touch/SKILL.md
-│   ├── paint-drawing-touch/SKILL.md
-│   └── windows-desktop-touch/SKILL.md
-├── ocr_engine.py                # Background pre-indexed 1080p Windows Hardware OCR (±1 px)
-├── vision.py                    # DPI-V2 capture, BFS UIA scanner, ControlFromPoint, 2.5× zoom
-├── mouse.py                     # Native 64-bit Win32 SendInput ballistic mouse & Paint strokes
-├── memory.py                    # Persistent JSON memory (%APPDATA%\VayuTouch\memory.json)
-├── overlay.py                   # Persistent click-through pen canvas + floating HUD
-├── artist.py                    # 67-glyph handwriting + parametric/AI vector drawing
-├── start.cmd                    # Portable 1-click CMD launcher (auto-installs deps if missing)
-├── stop.cmd                     # Instant emergency stop script
-├── requirements.txt
-├── .env.example
-└── LICENSE                      # MIT
-```
-
 ## Contributing & License
 
-Pull requests, new `skills/*/SKILL.md` app plugins, and stars ⭐ are very welcome!  
+Pull requests, macOS/Ubuntu enhancements, new `skills/*/SKILL.md` app plugins, and stars ⭐ are very welcome!  
 Released under the [MIT License](LICENSE).

@@ -18,15 +18,28 @@ import asyncio
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 import hashlib
+import io
 import logging
 import re
+import shutil
+import subprocess
+import sys
 import threading
 import time
 
 import mss
-from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
-from winrt.windows.media.ocr import OcrEngine
-from winrt.windows.storage.streams import DataWriter
+from PIL import Image
+
+IS_WIN = sys.platform == "win32"
+_HAS_WINRT = False
+if IS_WIN:
+    try:
+        from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
+        from winrt.windows.media.ocr import OcrEngine
+        from winrt.windows.storage.streams import DataWriter
+        _HAS_WINRT = True
+    except Exception:
+        _HAS_WINRT = False
 
 log = logging.getLogger("VayuTouch.ocr")
 
@@ -84,12 +97,22 @@ def _sim(a: str, b: str) -> float:
 
 
 class LocalOCR:
-    """Thread-safe Windows 11 Native WinRT 1080p OCR scanner."""
+    """Cross-platform 1080p Local OCR scanner (Windows 11 WinRT Hardware OCR + macOS/Ubuntu Tesseract)."""
 
     def __init__(self):
-        self._engine = OcrEngine.try_create_from_user_profile_languages()
-        if self._engine is None:
-            raise RuntimeError("Windows Native OCR engine unavailable")
+        self._engine = None
+        self._backend = "none"
+        self._tesseract = shutil.which("tesseract")
+        if _HAS_WINRT:
+            try:
+                self._engine = OcrEngine.try_create_from_user_profile_languages()
+                if self._engine is not None:
+                    self._backend = "winrt"
+            except Exception:
+                self._engine = None
+        if self._backend == "none" and self._tesseract:
+            self._backend = "tesseract"
+
         self._local = threading.local()
         self._lock = threading.Lock()
         self._last_lines: list[OCRLine] = []
@@ -97,7 +120,16 @@ class LocalOCR:
         self._last_fp: bytes = b""
         self._stop_bg = threading.Event()
         self._bg_thread: threading.Thread | None = None
-        log.info("Windows 11 Native OCR ready (lang=%s)", self._engine.recognizer_language.language_tag)
+        if self._backend == "winrt":
+            log.info("Windows 11 Native OCR ready (lang=%s)", self._engine.recognizer_language.language_tag)
+        elif self._backend == "tesseract":
+            log.info("Cross-platform Tesseract Local OCR ready (%s)", self._tesseract)
+        else:
+            log.info("Local OCR backend not installed; using Tier-0 Mouse Tracker + Tier-3 2.5x Zoom Visual Grounder.")
+
+    @property
+    def available(self) -> bool:
+        return self._backend != "none"
 
     def _sct(self):
         if not hasattr(self._local, "sct"):
@@ -111,6 +143,8 @@ class LocalOCR:
 
     def start_background_indexer(self, interval_s: float = 0.65) -> None:
         """Continuously pre-indexes the 1080p screen when pixels change so clicks resolve in ~1 ms!"""
+        if not self.available:
+            return
         if self._bg_thread and self._bg_thread.is_alive():
             return
         self._stop_bg.clear()
@@ -153,13 +187,61 @@ class LocalOCR:
                 return ln.text[:40]
         return ""
 
-    def scan_screen(self, max_age_s: float = 2.8, force: bool = False, check_fingerprint: bool = False) -> list[OCRLine]:
-        """Captures full native 1920x1080 screen and runs WinRT OCR -> exact pixel lines & words.
+    def _scan_tesseract(self, shot, ox: int, oy: int) -> list[OCRLine]:
+        """Cross-platform word-box OCR via `tesseract stdin stdout tsv` (macOS & Ubuntu)."""
+        img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        res = subprocess.run(
+            [self._tesseract, "stdin", "stdout", "--psm", "11", "tsv"],
+            input=buf.getvalue(),
+            capture_output=True,
+            timeout=6,
+        )
+        if res.returncode != 0:
+            return []
+        grouped: dict[tuple[str, str, str], list[OCRWord]] = {}
+        for row in res.stdout.decode("utf-8", errors="ignore").splitlines()[1:]:
+            cols = row.split("\t")
+            if len(cols) < 12:
+                continue
+            txt = cols[11].strip()
+            if not txt:
+                continue
+            try:
+                conf = float(cols[10])
+                if conf < 30:
+                    continue
+                l = ox + int(cols[6])
+                t = oy + int(cols[7])
+                w = int(cols[8])
+                h = int(cols[9])
+            except ValueError:
+                continue
+            if w <= 0 or h <= 0:
+                continue
+            key = (cols[2], cols[3], cols[4])
+            grouped.setdefault(key, []).append(OCRWord(txt, l, t, l + w, t + h))
 
-        Ultra-Fast Path:
-          - If background pre-indexer refreshed within 0.85s: returns instantly in < 0.1 ms!
-          - Otherwise grabs frame + ~0.5 ms pixel fingerprint; skips OCR if pixels unchanged.
-        """
+        lines: list[OCRLine] = []
+        for words in grouped.values():
+            words.sort(key=lambda x: x.left)
+            lines.append(
+                OCRLine(
+                    text=" ".join(w.text for w in words),
+                    words=words,
+                    left=min(w.left for w in words),
+                    top=min(w.top for w in words),
+                    right=max(w.right for w in words),
+                    bottom=max(w.bottom for w in words),
+                )
+            )
+        return lines
+
+    def scan_screen(self, max_age_s: float = 2.8, force: bool = False, check_fingerprint: bool = False) -> list[OCRLine]:
+        """Captures full native screen and runs local OCR -> exact pixel lines & words."""
+        if not self.available:
+            return []
         if (
             not force
             and not check_fingerprint
@@ -188,49 +270,52 @@ class LocalOCR:
 
             ox, oy = int(mon["left"]), int(mon["top"])
 
-            async def _run():
-                writer = DataWriter()
-                writer.write_bytes(shot.bgra)
-                buf = writer.detach_buffer()
-                sb = SoftwareBitmap.create_copy_from_buffer(
-                    buf, BitmapPixelFormat.BGRA8, shot.width, shot.height, BitmapAlphaMode.IGNORE
-                )
-                return await self._engine.recognize_async(sb)
-
-            loop = asyncio.new_event_loop()
-            try:
-                res = loop.run_until_complete(_run())
-            finally:
-                loop.close()
-
-            lines: list[OCRLine] = []
-            for ln in res.lines:
-                words: list[OCRWord] = []
-                for w in ln.words:
-                    r = w.bounding_rect
-                    wl = ox + int(round(r.x))
-                    wt = oy + int(round(r.y))
-                    wr = ox + int(round(r.x + r.width))
-                    wb = oy + int(round(r.y + r.height))
-                    if wr > wl and wb > wt:
-                        words.append(OCRWord(w.text, wl, wt, wr, wb))
-                if not words:
-                    continue
-                lines.append(
-                    OCRLine(
-                        text=ln.text.strip(),
-                        words=words,
-                        left=min(w.left for w in words),
-                        top=min(w.top for w in words),
-                        right=max(w.right for w in words),
-                        bottom=max(w.bottom for w in words),
+            if self._backend == "tesseract":
+                lines = self._scan_tesseract(shot, ox, oy)
+            else:
+                async def _run():
+                    writer = DataWriter()
+                    writer.write_bytes(shot.bgra)
+                    buf = writer.detach_buffer()
+                    sb = SoftwareBitmap.create_copy_from_buffer(
+                        buf, BitmapPixelFormat.BGRA8, shot.width, shot.height, BitmapAlphaMode.IGNORE
                     )
-                )
+                    return await self._engine.recognize_async(sb)
+
+                loop = asyncio.new_event_loop()
+                try:
+                    res = loop.run_until_complete(_run())
+                finally:
+                    loop.close()
+
+                lines = []
+                for ln in res.lines:
+                    words: list[OCRWord] = []
+                    for w in ln.words:
+                        r = w.bounding_rect
+                        wl = ox + int(round(r.x))
+                        wt = oy + int(round(r.y))
+                        wr = ox + int(round(r.x + r.width))
+                        wb = oy + int(round(r.y + r.height))
+                        if wr > wl and wb > wt:
+                            words.append(OCRWord(w.text, wl, wt, wr, wb))
+                    if not words:
+                        continue
+                    lines.append(
+                        OCRLine(
+                            text=ln.text.strip(),
+                            words=words,
+                            left=min(w.left for w in words),
+                            top=min(w.top for w in words),
+                            right=max(w.right for w in words),
+                            bottom=max(w.bottom for w in words),
+                        )
+                    )
 
             self._last_lines = lines
             self._last_ts = time.monotonic()
             self._last_fp = fp
-            log.info("WinRT 1080p OCR: %d lines in %.0f ms", len(lines), (time.perf_counter() - t0) * 1000)
+            log.info("Local OCR (%s): %d lines in %.0f ms", self._backend, len(lines), (time.perf_counter() - t0) * 1000)
             return lines
 
     def find_phrase(self, query: str, min_y: int = 0, occurrence: int = 1) -> dict | None:

@@ -16,13 +16,14 @@ Persists a clean, human-readable Markdown skill map directly to `MOUSE_TRACKING.
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
-from dataclasses import dataclass
 import datetime
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 import logging
 from pathlib import Path
 import re
+import subprocess
+import sys
 import threading
 import time
 
@@ -30,24 +31,27 @@ import mouse
 
 log = logging.getLogger("VayuTouch.tracker")
 
-_user32 = ctypes.windll.user32
-_kernel32 = ctypes.windll.kernel32
-_psapi = ctypes.windll.psapi
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
 
-VK_LBUTTON = 0x01
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+if IS_WIN:
+    from ctypes import wintypes
+
+    _user32 = ctypes.windll.user32
+    _kernel32 = ctypes.windll.kernel32
+    VK_LBUTTON = 0x01
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+    class _RECT(ctypes.Structure):
+        _fields_ = [
+            ("left", wintypes.LONG),
+            ("top", wintypes.LONG),
+            ("right", wintypes.LONG),
+            ("bottom", wintypes.LONG),
+        ]
 
 # Skip recording password/private fields or empty junk labels
 _SENSITIVE_HINTS = ("password", "passcode", "pin", "otp", "secret", "cvv", "card number", "api key")
-
-
-class _RECT(ctypes.Structure):
-    _fields_ = [
-        ("left", wintypes.LONG),
-        ("top", wintypes.LONG),
-        ("right", wintypes.LONG),
-        ("bottom", wintypes.LONG),
-    ]
 
 
 @dataclass
@@ -77,7 +81,25 @@ def _clean_label(raw: str) -> str:
 
 
 def get_foreground_app_and_rect() -> tuple[str, tuple[int, int, int, int]]:
-    """Returns (exe_basename_lower, (left, top, right, bottom)) for the foreground window."""
+    """Returns (app_name_lower, (left, top, right, bottom)) across Windows, macOS, and Ubuntu."""
+    if not IS_WIN:
+        if IS_MAC:
+            try:
+                r = subprocess.run(
+                    ["osascript", "-e", 'tell application "System Events" to get name of first application process whose frontmost is true'],
+                    capture_output=True, text=True, timeout=1.2,
+                )
+                app = (r.stdout.strip() or "macos").lower()
+            except Exception:
+                app = "macos"
+            return app, (0, 0, 1920, 1080)
+        try:
+            r = subprocess.run(["xdotool", "getactivewindow", "getwindowclassname"], capture_output=True, text=True, timeout=1.2)
+            app = (r.stdout.strip() or "linux").lower()
+        except Exception:
+            app = "linux"
+        return app, (0, 0, 1920, 1080)
+
     hwnd = _user32.GetForegroundWindow()
     if not hwnd:
         return "desktop", (0, 0, 1920, 1080)
@@ -148,6 +170,32 @@ class MouseTracker:
                 self._write_markdown()
 
     def _watch_loop(self) -> None:
+        if not IS_WIN:
+            try:
+                from pynput import mouse as pmouse
+
+                def _on_click(x, y, button, pressed):
+                    if self._stop.is_set():
+                        return False
+                    if pressed and str(button).endswith("left"):
+                        if not (y < 75 and 600 <= x <= 1320):
+                            self._capture_passive_click(int(x), int(y))
+
+                with pmouse.Listener(on_click=_on_click) as listener:
+                    while not self._stop.is_set():
+                        if self._dirty and (time.monotonic() - self._last_flush >= 3.0):
+                            with self._lock:
+                                self._write_markdown()
+                        time.sleep(0.25)
+                    listener.stop()
+            except Exception:
+                while not self._stop.is_set():
+                    if self._dirty and (time.monotonic() - self._last_flush >= 3.0):
+                        with self._lock:
+                            self._write_markdown()
+                    time.sleep(0.5)
+            return
+
         was_down = False
         last_rec_ts = 0.0
         while not self._stop.is_set():

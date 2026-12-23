@@ -28,9 +28,18 @@ import json
 import logging
 from pathlib import Path
 import queue
+import subprocess
+import sys
 import threading
 import time
-import winsound
+
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+MOD_KEY = "command" if IS_MAC else "ctrl"
+if IS_WIN:
+    import winsound
+else:
+    winsound = None
 
 import numpy as np
 import pyautogui
@@ -63,10 +72,17 @@ IN_CHUNK = 1600  # 100ms at 16kHz
 
 
 def _chime(on: bool) -> None:
-    try:
-        threading.Thread(target=lambda: winsound.Beep(920 if on else 520, 65), daemon=True).start()
-    except Exception:
-        pass
+    if IS_WIN and winsound is not None:
+        try:
+            threading.Thread(target=lambda: winsound.Beep(920 if on else 520, 65), daemon=True).start()
+        except Exception:
+            pass
+    elif IS_MAC:
+        try:
+            snd = "/System/Library/Sounds/Glass.aiff" if on else "/System/Library/Sounds/Pop.aiff"
+            threading.Thread(target=lambda: subprocess.run(["afplay", snd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), daemon=True).start()
+        except Exception:
+            pass
 
 
 def _live_system_prompt(memory: MemoryStore, skill_registry: SkillRegistry | None = None, tracker: MouseTracker | None = None) -> str:
@@ -644,28 +660,28 @@ class FastLiveEngine:
             pyautogui.press("space")
         elif action == "split":
             if is_resolve:
-                pyautogui.hotkey("ctrl", "\\")
+                pyautogui.hotkey(MOD_KEY, "\\")
             elif is_premiere:
-                pyautogui.hotkey("ctrl", "k")
+                pyautogui.hotkey(MOD_KEY, "k")
             else:
-                pyautogui.hotkey("ctrl", "b")
+                pyautogui.hotkey(MOD_KEY, "b")
         elif action == "trim_left":
             if is_resolve:
-                pyautogui.hotkey("ctrl", "shift", "[")
+                pyautogui.hotkey(MOD_KEY, "shift", "[")
             else:
                 pyautogui.press("q")
         elif action == "trim_right":
             if is_resolve:
-                pyautogui.hotkey("ctrl", "shift", "]")
+                pyautogui.hotkey(MOD_KEY, "shift", "]")
             else:
                 pyautogui.press("w")
         elif action == "delete_clip":
-            if not any(k in fg for k in ("capcut", "resolve", "davinci", "premiere", "filmora", "clipchamp", "shotcut")):
+            if not any(k in fg for k in ("capcut", "resolve", "davinci", "premiere", "filmora", "clipchamp", "shotcut", "kdenlive", "final cut")):
                 return {"ok": False, "error": "No video editor window is active; focus CapCut or DaVinci Resolve first!"}
-            pyautogui.press("delete")
+            pyautogui.press("backspace" if IS_MAC else "delete")
         elif action == "rough_cut_trim":
             # Fast rough-cut macro: split at playhead, skip forward ~n*1s, split again!
-            split_keys = ("ctrl", "\\") if is_resolve else (("ctrl", "k") if is_premiere else ("ctrl", "b"))
+            split_keys = (MOD_KEY, "\\") if is_resolve else ((MOD_KEY, "k") if is_premiere else (MOD_KEY, "b"))
             pyautogui.hotkey(*split_keys)
             time.sleep(0.12)
             for _ in range(n * 5):
@@ -682,16 +698,16 @@ class FastLiveEngine:
                 time.sleep(0.015)
         elif action == "zoom_in":
             for _ in range(n):
-                pyautogui.hotkey("ctrl", "=")
+                pyautogui.hotkey(MOD_KEY, "=")
                 time.sleep(0.05)
         elif action == "zoom_out":
             for _ in range(n):
-                pyautogui.hotkey("ctrl", "-")
+                pyautogui.hotkey(MOD_KEY, "-")
                 time.sleep(0.05)
         elif action == "undo":
-            pyautogui.hotkey("ctrl", "z")
+            pyautogui.hotkey(MOD_KEY, "z")
         elif action == "redo":
-            pyautogui.hotkey("ctrl", "shift", "z")
+            pyautogui.hotkey(MOD_KEY, "shift", "z")
         else:
             return {"ok": False, "error": f"unknown video action {action}"}
 
@@ -842,9 +858,9 @@ class FastLiveEngine:
                 q = str(args["query_or_url"]).strip()
                 ensure_chrome_focused(self.vision)
                 if "new tab" not in self.vision.foreground_title().lower():
-                    pyautogui.hotkey("ctrl", "t")
+                    pyautogui.hotkey(MOD_KEY, "t")
                     time.sleep(0.22)
-                pyautogui.hotkey("ctrl", "l")
+                pyautogui.hotkey(MOD_KEY, "l")
                 time.sleep(0.08)
                 type_unicode(q, press_enter=True)
                 time.sleep(1.7)

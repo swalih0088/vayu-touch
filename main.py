@@ -1,6 +1,6 @@
-"""main.py — VayuTouch Entrypoint (5-Tier Fast-Touch + Live Voice Desktop AI).
+"""main.py — VayuTouch Entrypoint (Windows 11, macOS & Ubuntu/Linux).
 
-Usage (from Windows CMD):
+Usage (CMD / Terminal):
   python main.py              Start live voice mode (prompts for Gemini API key once!)
   python main.py --manual     Start with mic paused (press Ctrl+Space when ready)
   python main.py --reset-key  Update your saved encrypted Gemini API key
@@ -16,21 +16,23 @@ Controls:
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import sys
 import threading
 
-# ---- Enable Per-Monitor DPI Awareness V2 BEFORE GUI / capture imports ----
-try:
-    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-except Exception:
+IS_WIN = sys.platform == "win32"
+
+# ---- Enable Per-Monitor DPI Awareness V2 on Windows BEFORE GUI / capture imports ----
+if IS_WIN:
     try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     except Exception:
         try:
-            ctypes.windll.user32.SetProcessDPIAware()
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except Exception:
-            pass
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
 
 import pyautogui
 
@@ -42,18 +44,19 @@ from vision import Vision
 pyautogui.FAILSAFE = False
 pyautogui.PAUSE = 0.012
 
-WM_HOTKEY = 0x0312
-MOD_CONTROL = 0x0002
-MOD_SHIFT = 0x0004
-MOD_NOREPEAT = 0x4000
-VK_SPACE = 0x20
-VK_Q = 0x51
 
-HOTKEY_TOGGLE = 1
-HOTKEY_QUIT = 2
+def _hotkey_loop_windows(on_toggle, on_quit, log):
+    from ctypes import wintypes
 
+    WM_HOTKEY = 0x0312
+    MOD_CONTROL = 0x0002
+    MOD_SHIFT = 0x0004
+    MOD_NOREPEAT = 0x4000
+    VK_SPACE = 0x20
+    VK_Q = 0x51
+    HOTKEY_TOGGLE = 1
+    HOTKEY_QUIT = 2
 
-def _hotkey_loop(on_toggle, on_quit, log):
     user32 = ctypes.windll.user32
     ok1 = user32.RegisterHotKey(None, HOTKEY_TOGGLE, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE)
     ok2 = user32.RegisterHotKey(None, HOTKEY_QUIT, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_Q)
@@ -70,10 +73,28 @@ def _hotkey_loop(on_toggle, on_quit, log):
     user32.UnregisterHotKey(None, HOTKEY_QUIT)
 
 
+def _hotkey_loop_posix(on_toggle, on_quit, log):
+    try:
+        from pynput import keyboard
+
+        hotkeys = {
+            "<ctrl>+<space>": on_toggle,
+            "<ctrl>+<shift>+q": on_quit,
+        }
+        if sys.platform == "darwin":
+            hotkeys["<cmd>+<shift>+<space>"] = on_toggle
+        with keyboard.GlobalHotKeys(hotkeys) as listener:
+            log.info("Cross-platform hotkeys registered (Ctrl+Space, Ctrl+Shift+Q)")
+            listener.join()
+    except Exception as exc:
+        log.warning("Global hotkeys unavailable (%s) — use the Liquid Glass HUD Mic/Close buttons.", exc)
+
+
 def main():
     if "--help" in sys.argv or "-h" in sys.argv:
         print(
-            "VayuTouch — Live Voice & 5-Tier Fast-Touch Desktop AI for Windows 11\n\n"
+            "VayuTouch — Cross-Platform Live Voice & 5-Tier Fast-Touch Desktop AI\n"
+            "Supports Windows 11, macOS, and Ubuntu/Linux\n\n"
             "Usage:\n"
             "  python main.py              Start VayuTouch in live voice mode (default)\n"
             "  python main.py --manual     Start with mic paused (press Ctrl+Space to speak)\n"
@@ -82,7 +103,7 @@ def main():
         return
 
     log = setup_logging()
-    log.info("Starting %s v%s (5-Tier Fast-Touch + Live Voice)...", APP_NAME, APP_VERSION)
+    log.info("Starting %s v%s on %s (5-Tier Fast-Touch + Live Voice)...", APP_NAME, APP_VERSION, sys.platform)
     force_reset = "--reset-key" in sys.argv
     api_key = load_api_key(interactive=True, force_reset=force_reset)
     vision = Vision()
@@ -118,7 +139,8 @@ def main():
     eng = FastLiveEngine(api_key, vision, ui)
     eng_box.append(eng)
 
-    threading.Thread(target=_hotkey_loop, args=(toggle_live, quit_all, log), daemon=True).start()
+    hk_fn = _hotkey_loop_windows if IS_WIN else _hotkey_loop_posix
+    threading.Thread(target=hk_fn, args=(toggle_live, quit_all, log), daemon=True).start()
 
     if "--manual" not in sys.argv:
         ui.root.after(250, eng.toggle)

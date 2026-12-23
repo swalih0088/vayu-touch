@@ -1,8 +1,11 @@
-"""config.py — Configuration, pooled HTTP client, and Windows DPAPI key storage for VayuTouch.
+"""config.py — Cross-Platform Configuration, Pooled HTTP Client & Secure Key Storage.
 
-Zero API keys are ever stored in the repository. Keys are loaded from:
-  1. GEMINI_API_KEY environment variable (or local .env), OR
-  2. DPAPI-encrypted %APPDATA%\\VayuTouch\\gemini.dpapi (entered once in CMD!)
+Supports Windows 11, macOS, and Ubuntu/Linux!
+Zero API keys are ever stored in the repository. One FREE Google Gemini API key
+powers everything (Live Voice, Vision, Smart Clicking, Drawing & Video Editing):
+  - Windows : Encrypted via Windows DPAPI (%APPDATA%\\VayuTouch\\gemini.dpapi)
+  - macOS   : Saved via macOS Keychain (or 0600 ~/Library/Application Support/VayuTouch/gemini.key)
+  - Ubuntu  : Saved with 0600 owner-only permissions (~/.config/VayuTouch/gemini.key)
 """
 
 from __future__ import annotations
@@ -12,25 +15,36 @@ from ctypes import wintypes
 import logging
 import os
 from pathlib import Path
+import subprocess
 import sys
+
 import httpx
 
-APP_NAME = "VayuTouch"
-APP_VERSION = "1.0.0"
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
 
-APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / "VayuTouch"
+APP_NAME = "VayuTouch"
+APP_VERSION = "1.1.0"
+
+
+def _resolve_app_dir() -> Path:
+    if IS_WIN:
+        return Path(os.environ.get("APPDATA", Path.home())) / "VayuTouch"
+    if IS_MAC:
+        return Path.home() / "Library" / "Application Support" / "VayuTouch"
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "VayuTouch"
+
+
+APP_DIR = _resolve_app_dir()
 APP_DIR.mkdir(parents=True, exist_ok=True)
 TTS_CACHE_DIR = APP_DIR / "tts_cache"
 TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-KEY_FILE = APP_DIR / "gemini.dpapi"
+KEY_FILE = APP_DIR / ("gemini.dpapi" if IS_WIN else "gemini.key")
 LOG_FILE = APP_DIR / "vayutouch.log"
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
-# Benchmarked best Free-Tier Gemini Live models:
-# - gemini-3.8-live: flagship heavy-task + vision + multilingual live voice
-# - gemini-3.1-flash-live-preview: ultra-fast fallback
-# - gemini-2.5-flash-native-audio-latest: secondary fallback
 LIVE_MODELS = (
     os.environ.get("VAYUTOUCH_LIVE_MODEL", "gemini-3.8-live"),
     "gemini-3.1-flash-live-preview",
@@ -53,17 +67,15 @@ TTS_MODELS = (
     "gemini-3.8-flash-lite-tts",
 )
 
-# Capture & Audio tuning for slow internet & snappy response
-CAPTURE_MAX_W = 960         # ~20-25 KB per JPEG frame!
+CAPTURE_MAX_W = 960
 CAPTURE_QUALITY = 58
-IN_RATE = 16000             # 16 kHz mono mic
-VAD_FRAME_MS = 30           # 30 ms VAD frames
-VAD_SILENCE_S = 0.55        # snappy end-of-utterance pause (was 0.85s)
+IN_RATE = 16000
+VAD_FRAME_MS = 30
+VAD_SILENCE_S = 0.55
 VAD_MIN_SPEECH_S = 0.25
 VAD_MAX_SPEECH_S = 14.0
 MAX_AGENT_STEPS = 15
 
-# Separate persistent keep-alive HTTP clients so voice never stalls agent
 _HTTP_CLIENT: httpx.Client | None = None
 _VOICE_HTTP_CLIENT: httpx.Client | None = None
 
@@ -113,44 +125,89 @@ def setup_logging() -> logging.Logger:
     return logging.getLogger("VayuTouch")
 
 
-# ---- Windows DPAPI encryption (keeps API key encrypted per Windows user) ----
-class _DATA_BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+# ---- Cross-Platform Secure API Key Storage ----
+if IS_WIN:
+    class _DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
 
+    def dpapi_protect(data: bytes) -> bytes:
+        buf = ctypes.create_string_buffer(data, len(data))
+        blob_in = _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        blob_out = _DATA_BLOB()
+        if not ctypes.windll.crypt32.CryptProtectData(
+            ctypes.byref(blob_in), APP_NAME, None, None, None, 0, ctypes.byref(blob_out)
+        ):
+            raise OSError("CryptProtectData failed")
+        try:
+            return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(blob_out.pbData)
 
-def dpapi_protect(data: bytes) -> bytes:
-    buf = ctypes.create_string_buffer(data, len(data))
-    blob_in = _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
-    blob_out = _DATA_BLOB()
-    if not ctypes.windll.crypt32.CryptProtectData(
-        ctypes.byref(blob_in), APP_NAME, None, None, None, 0, ctypes.byref(blob_out)
-    ):
-        raise OSError("CryptProtectData failed")
-    try:
-        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
-    finally:
-        ctypes.windll.kernel32.LocalFree(blob_out.pbData)
-
-
-def dpapi_unprotect(data: bytes) -> bytes:
-    buf = ctypes.create_string_buffer(data, len(data))
-    blob_in = _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
-    blob_out = _DATA_BLOB()
-    if not ctypes.windll.crypt32.CryptUnprotectData(
-        ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)
-    ):
-        raise OSError("CryptUnprotectData failed")
-    try:
-        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
-    finally:
-        ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+    def dpapi_unprotect(data: bytes) -> bytes:
+        buf = ctypes.create_string_buffer(data, len(data))
+        blob_in = _DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        blob_out = _DATA_BLOB()
+        if not ctypes.windll.crypt32.CryptUnprotectData(
+            ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)
+        ):
+            raise OSError("CryptUnprotectData failed")
+        try:
+            return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(blob_out.pbData)
 
 
 def save_api_key(key: str) -> None:
     clean = key.strip()
     if not clean:
         raise ValueError("API key cannot be empty")
-    KEY_FILE.write_bytes(dpapi_protect(clean.encode("utf-8")))
+    if IS_WIN:
+        KEY_FILE.write_bytes(dpapi_protect(clean.encode("utf-8")))
+        return
+    if IS_MAC:
+        try:
+            subprocess.run(
+                ["security", "add-generic-password", "-U", "-s", "VayuTouch", "-a", "GEMINI_API_KEY", "-w", clean],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return
+        except Exception:
+            pass
+    KEY_FILE.write_text(clean, encoding="utf-8")
+    try:
+        os.chmod(KEY_FILE, 0o600)
+    except Exception:
+        pass
+
+
+def _load_saved_key() -> str:
+    if IS_WIN:
+        if KEY_FILE.exists():
+            try:
+                return dpapi_unprotect(KEY_FILE.read_bytes()).decode("utf-8").strip()
+            except Exception:
+                return ""
+        return ""
+    if IS_MAC:
+        try:
+            res = subprocess.run(
+                ["security", "find-generic-password", "-s", "VayuTouch", "-a", "GEMINI_API_KEY", "-w"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                return res.stdout.strip()
+        except Exception:
+            pass
+    if KEY_FILE.exists():
+        try:
+            return KEY_FILE.read_text(encoding="utf-8").strip()
+        except Exception:
+            return ""
+    return ""
 
 
 def _read_dotenv_key() -> str:
@@ -172,6 +229,24 @@ def _read_dotenv_key() -> str:
     return ""
 
 
+def verify_gemini_key(key: str) -> tuple[bool, str]:
+    """Quickly checks that the pasted Google Gemini API key is active & accepted."""
+    try:
+        r = httpx.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            params={"key": key, "pageSize": 1},
+            timeout=8.0,
+        )
+        if r.status_code == 200:
+            return True, "Verified! Gemini API key is active."
+        if r.status_code in (400, 401, 403):
+            msg = r.text[:160].replace("\n", " ")
+            return False, f"Google rejected this key (HTTP {r.status_code}): {msg}"
+        return True, f"Saved (HTTP {r.status_code} temporary notice)."
+    except Exception as exc:
+        return True, f"Saved offline (could not verify right now: {exc})."
+
+
 def load_api_key(interactive: bool = False, force_reset: bool = False) -> str:
     if not force_reset:
         env_key = os.environ.get("GEMINI_API_KEY", "").strip() or os.environ.get("GOOGLE_API_KEY", "").strip()
@@ -180,35 +255,47 @@ def load_api_key(interactive: bool = False, force_reset: bool = False) -> str:
         dotenv_key = _read_dotenv_key()
         if dotenv_key:
             return dotenv_key
-        if KEY_FILE.exists():
-            try:
-                key = dpapi_unprotect(KEY_FILE.read_bytes()).decode("utf-8").strip()
-                if key:
-                    return key
-            except Exception:
-                pass
+        saved = _load_saved_key()
+        if saved:
+            return saved
 
     if interactive:
-        print("\n" + "=" * 72)
-        print("  VayuTouch — One-Time Gemini API Key Setup")
-        print("=" * 72)
-        print("  1. Get a FREE Google Gemini API key here:")
-        print("     https://aistudio.google.com/apikey")
-        print("  2. Paste your API key below and press Enter.")
-        print("  3. It will be encrypted locally using Windows DPAPI:")
-        print(f"     {KEY_FILE}")
-        print("     You will NEVER need to enter it again!")
-        print("     (Run `python main.py --reset-key` anytime to update your key.)")
-        print("=" * 72)
+        store_desc = (
+            f"Windows DPAPI ({KEY_FILE})"
+            if IS_WIN
+            else ("macOS Keychain" if IS_MAC else f"0600 local keyfile ({KEY_FILE})")
+        )
+        print("\n" + "=" * 74)
+        print("  VayuTouch — One-Time Google Gemini API Key Setup")
+        print("=" * 74)
+        print("  One FREE Google Gemini API key powers EVERYTHING (Voice + Vision +")
+        print("  Smart Clicking + Drawing + Video Rough-Cut Editing)!")
+        print()
+        print("  Step 1: Open https://aistudio.google.com/apikey in your browser")
+        print("  Step 2: Click 'Create API key' and copy it")
+        print("  Step 3: Paste it below and press Enter")
+        print()
+        print(f"  Saved securely via: {store_desc}")
+        print("  You will NEVER need to enter it again!")
+        print("  (Run `python main.py --reset-key` anytime to change your key.)")
+        print("=" * 74)
         while True:
-            entered = input("\n  Paste your GEMINI_API_KEY: ").strip().strip('"').strip("'")
-            if len(entered) >= 15:
-                save_api_key(entered)
-                print("\n  [OK] API key encrypted & saved permanently! Starting VayuTouch...\n")
-                return entered
-            print("  [!] That looks too short to be a valid Gemini API key. Please try again.")
+            entered = input("\n  Paste your Google GEMINI_API_KEY: ").strip().strip('"').strip("'")
+            if len(entered) < 15:
+                print("  [!] That looks too short to be a valid Gemini API key. Please try again.")
+                continue
+            print("  Checking key with Google Gemini...")
+            ok, msg = verify_gemini_key(entered)
+            if not ok:
+                print(f"  [!] {msg}")
+                print("  Please check your key from https://aistudio.google.com/apikey and try again.")
+                continue
+            save_api_key(entered)
+            print(f"  [OK] {msg}")
+            print("  [OK] Saved permanently! Starting VayuTouch...\n")
+            return entered
     raise RuntimeError(
-        "No GEMINI_API_KEY found. Run `python main.py` in CMD to enter it once, or set GEMINI_API_KEY."
+        "No GEMINI_API_KEY found. Run `python main.py` in Terminal/CMD to enter it once, or set GEMINI_API_KEY."
     )
 
 

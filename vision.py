@@ -9,14 +9,23 @@ import json
 import logging
 import math
 import re
+import subprocess
+import sys
 import threading
 import time
 
 import mss
 import numpy as np
 from PIL import Image, ImageDraw
-import uiautomation as auto
-import win32gui
+
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+if IS_WIN:
+    import uiautomation as auto
+    import win32gui
+else:
+    auto = None
+    win32gui = None
 
 from config import API_BASE, CAPTURE_MAX_W, CAPTURE_QUALITY, FAST_MODEL, http_client, thinking_config_for
 
@@ -96,13 +105,32 @@ class Vision:
         return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
 
     def foreground_title(self) -> str:
+        if IS_WIN and win32gui is not None:
+            try:
+                hwnd = win32gui.GetForegroundWindow()
+                return (win32gui.GetWindowText(hwnd) or "").strip()
+            except Exception:
+                return ""
+        if IS_MAC:
+            try:
+                r = subprocess.run(
+                    ["osascript", "-e", 'tell application "System Events" to get name of first application process whose frontmost is true'],
+                    capture_output=True, text=True, timeout=1.5,
+                )
+                return r.stdout.strip()
+            except Exception:
+                return ""
+        # Ubuntu/Linux via xdotool
         try:
-            hwnd = win32gui.GetForegroundWindow()
-            return (win32gui.GetWindowText(hwnd) or "").strip()
+            r = subprocess.run(["xdotool", "getactivewindow", "getwindowname"], capture_output=True, text=True, timeout=1.5)
+            return r.stdout.strip()
         except Exception:
             return ""
 
     def list_windows(self) -> list[dict]:
+        if not IS_WIN or win32gui is None:
+            fg = self.foreground_title()
+            return [{"hwnd": 0, "title": fg, "active": True, "x1": 0, "y1": 0, "x2": 1000, "y2": 1000}] if fg else []
         fg = win32gui.GetForegroundWindow()
         out = []
 
@@ -133,6 +161,20 @@ class Vision:
 
     def focus_window_matching(self, keyword: str) -> str | None:
         kw = keyword.lower().strip()
+        if not IS_WIN or win32gui is None:
+            if IS_MAC:
+                try:
+                    subprocess.run(["osascript", "-e", f'tell application "{keyword}" to activate'], capture_output=True, timeout=2)
+                    time.sleep(0.2)
+                    return keyword
+                except Exception:
+                    return None
+            try:
+                subprocess.run(["wmctrl", "-a", keyword], capture_output=True, timeout=2)
+                time.sleep(0.2)
+                return keyword
+            except Exception:
+                return None
         for w in self.list_windows():
             if kw in w["title"].lower():
                 hwnd = w["hwnd"]
@@ -154,7 +196,10 @@ class Vision:
         max_depth: int = 6,
         time_budget_s: float = 0.45,
     ) -> list[UIElement]:
-        """Fast, time-bounded Windows UI Automation scan (never stalls Chrome!)."""
+        """Fast, time-bounded Windows UI Automation scan (returns [] on non-Windows)."""
+        if not IS_WIN or auto is None:
+            self.elements = {}
+            return []
         t_end = time.perf_counter() + time_budget_s
         results: list[UIElement] = []
         seen: set[tuple[int, int]] = set()
@@ -357,6 +402,8 @@ class Vision:
 
     def element_at_point(self, px: int, py: int) -> str:
         """UIA FromPoint verification: tells exactly what control sits under physical (px, py)."""
+        if not IS_WIN or auto is None:
+            return ""
         try:
             with auto.UIAutomationInitializerInThread():
                 el = auto.ControlFromPoint(int(px), int(py))
